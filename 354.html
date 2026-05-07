@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>चोरी प्रतिबंधक अलार्म</title>
+    <style>
+        body { 
+            font-family: 'Arial', sans-serif; 
+            background: #121212; color: white; 
+            text-align: center; display: flex; 
+            flex-direction: column; justify-content: center; 
+            height: 100vh; margin: 0; 
+            transition: background 0.2s;
+        }
+        .container { padding: 20px; }
+        #status { font-size: 1.5rem; margin-bottom: 20px; color: #ffcc00; }
+        
+        button { 
+            padding: 15px 40px; font-size: 1.2rem; 
+            font-weight: bold; border: none; 
+            border-radius: 50px; cursor: pointer; 
+            transition: 0.3s; 
+        }
+        .arm-btn { background: #28a745; color: white; }
+        
+        .alarm-active { background: red !important; animation: blink 0.5s infinite; }
+        @keyframes blink { 
+            0% { opacity: 1; } 50% { opacity: 0.7; } 100% { opacity: 1; } 
+        }
+        
+        #pinArea { display: none; margin-top: 20px; }
+        input { padding: 10px; font-size: 1rem; width: 100px; text-align: center; border-radius: 5px; border: none; }
+    </style>
+</head>
+<body>
+
+    <div class="container" id="mainContent">
+        <div id="status">यंत्रणा: बंद (Disarmed)</div>
+        <button id="actionBtn" class="arm-btn" onclick="toggleSystem()">अलार्म चालू करा (ARM)</button>
+        
+        <div id="pinArea">
+            <p>बंद करण्यासाठी पिन टाका:</p>
+            <input type="password" id="pinInput" placeholder="PIN" maxlength="4">
+        </div>
+    </div>
+
+    <audio id="siren" loop preload="auto">
+        <source src="https://www.soundjay.com/buttons/beep-01a.mp3" type="audio/mpeg">
+        <source src="https://actions.google.com/sounds/v1/alarms/emergency_siren.ogg" type="audio/ogg">
+    </audio>
+
+    <script>
+        let isArmed = false;
+        let isTriggered = false;
+        let initialMove = null;
+        const SECRET_PIN = "1234"; 
+
+        const btn = document.getElementById('actionBtn');
+        const status = document.getElementById('status');
+        const siren = document.getElementById('siren');
+        const pinArea = document.getElementById('pinArea');
+        const pinInput = document.getElementById('pinInput');
+
+        async function toggleSystem() {
+            if (!isArmed) {
+                // 1. "Unlock" audio for mobile browsers
+                siren.play().then(() => {
+                    siren.pause(); // Play and immediately pause to satisfy browser policy
+                    siren.currentTime = 0;
+                }).catch(e => console.log("Audio waiting for interaction"));
+
+                // 2. Request Sensor Permission (iOS)
+                if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+                    try {
+                        const permission = await DeviceOrientationEvent.requestPermission();
+                        if (permission !== 'granted') {
+                            alert("सेन्सर परवानगी आवश्यक आहे!");
+                            return;
+                        }
+                    } catch (err) {
+                        console.error(err);
+                    }
+                }
+                arm();
+            }
+        }
+
+        function arm() {
+            isArmed = true;
+            let countdown = 5;
+            btn.style.display = "none";
+            
+            const timer = setInterval(() => {
+                status.innerText = `यंत्रणा सुरू होत आहे... ${countdown} सेकंद`;
+                countdown--;
+                if (countdown < 0) {
+                    clearInterval(timer);
+                    status.innerText = "🔒 यंत्रणा सक्रिय (ARMED)";
+                    window.addEventListener('deviceorientation', detectMovement);
+                }
+            }, 1000);
+        }
+
+        function detectMovement(e) {
+            if (!initialMove) {
+                initialMove = { x: e.beta, y: e.gamma };
+                return;
+            }
+
+            let moveX = Math.abs(e.beta - initialMove.x);
+            let moveY = Math.abs(e.gamma - initialMove.y);
+
+            // Sensitivity threshold: 10
+            if ((moveX > 10 || moveY > 10) && !isTriggered) {
+                triggerAlarm();
+            }
+        }
+
+        function triggerAlarm() {
+            isTriggered = true;
+            status.innerText = "🚨 चोरीची हालचाल आढळली! 🚨";
+            document.body.classList.add('alarm-active');
+            
+            // Start the sound
+            siren.play().catch(error => {
+                console.log("Sound playback failed:", error);
+                status.innerText = "🚨 हालचाल आढळली! (Sound Blocked by Browser)";
+            });
+
+            pinArea.style.display = "block";
+            pinInput.focus();
+        }
+
+        pinInput.addEventListener('input', () => {
+            if (pinInput.value === SECRET_PIN) {
+                disarm();
+            }
+        });
+
+        function disarm() {
+            isArmed = false;
+            isTriggered = false;
+            initialMove = null;
+            siren.pause();
+            siren.currentTime = 0;
+            document.body.classList.remove('alarm-active');
+            status.innerText = "यंत्रणा: बंद (Disarmed)";
+            btn.style.display = "inline-block";
+            pinArea.style.display = "none";
+            pinInput.value = "";
+            window.removeEventListener('deviceorientation', detectMovement);
+        }
+    </script>
+</body>
+</html>
